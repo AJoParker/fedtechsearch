@@ -1,0 +1,9 @@
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+# Your values (alert email, etc.); see terraform.tfvars.example
+terraform.tfvars
+# Your state bucket (contains the account ID); see backend.hcl.example
+backend.hcl

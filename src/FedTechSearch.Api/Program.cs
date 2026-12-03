@@ -10,6 +10,7 @@ using FedTechSearch.Data;
 using FedTechSearch.Data.Alerts;
 using FedTechSearch.Data.Feedback;
 using FedTechSearch.Data.Search;
+using FedTechSearch.Data.Seo;
 using FedTechSearch.Data.Stats;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
@@ -73,6 +74,8 @@ using (var scope = app.Services.CreateScope())
 }
 
 app.UseForwardedHeaders();
+// On AWS: the visitor's address from CloudFront (Proxy:ViewerAddressHeader). Off locally.
+app.UseViewerAddress(app.Configuration["Proxy:ViewerAddressHeader"]);
 app.UseCors();
 app.UseRateLimiter();
 app.UseOutputCache();
@@ -201,6 +204,27 @@ api.MapGet("/meta", (CompiledTaxonomy taxonomy) => Results.Ok(new
     appointments = AppointmentType.All,
     travel = TravelRequirement.All
 }));
+
+// ---- Pages for search engines ----------------------------------------------------------
+// nginx sends direct visits to /jobs/* here: the Angular shell plus the job's HTML, meta tags and
+// JSON-LD, so crawlers see the posting and the app still boots. Closed jobs answer 410 (no JSON-LD).
+app.MapGet("/jobs/{id}", async (string id, JobSearch search, AppShell shell, JobPageRenderer renderer, HttpContext http, CancellationToken ct) =>
+    {
+        var template = await shell.GetAsync(ct);
+        // Short caching, like any index.html: the page names the current build's hashed scripts.
+        http.Response.Headers.CacheControl = "public, max-age=60";
+        if (await search.GetWithLocationsAsync(id, ct) is not { } job)
+            return Results.Content(renderer.RenderNotFound(template), "text/html; charset=utf-8", statusCode: StatusCodes.Status404NotFound);
+        return Results.Content(renderer.Render(template, job, job.GeoLocations), "text/html; charset=utf-8",
+            statusCode: job.IsActive ? StatusCodes.Status200OK : StatusCodes.Status410Gone);
+    })
+    .CacheOutput(p => p.Expire(TimeSpan.FromMinutes(1)));
+
+app.MapGet("/sitemap.xml", async (JobSearch search, JobPageRenderer renderer, CancellationToken ct) =>
+        Results.Content(Sitemap.Xml(renderer.BaseUrl, await search.ActiveIdsAsync(ct)), "application/xml; charset=utf-8"))
+    .CacheOutput(p => p.Expire(TimeSpan.FromHours(1)));
+
+app.MapGet("/robots.txt", (JobPageRenderer renderer) => Results.Text(Sitemap.RobotsTxt(renderer.BaseUrl), "text/plain; charset=utf-8"));
 
 app.MapGet("/healthz", () => Results.Ok("ok"));
 

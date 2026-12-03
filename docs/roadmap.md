@@ -258,6 +258,15 @@ Useful for job hunters, and shareable content for launch posts.
 
 ## Phase 6: Job pages Google can index
 
+> **Done** (2026-11-26). The API fills in the built Angular `index.html` (fetched from
+> `Seo:ShellUrl`, cached for a minute) with the job's head tags, JSON-LD and readable job text, and
+> Angular boots on top; no Angular SSR or Node server. nginx routes `/jobs/*`, `/sitemap.xml` and
+> `/robots.txt` to the API. JSON-LD uses the official title, the verbatim posting text, and
+> `TELECOMMUTE` + `applicantLocationRequirements` (USA) only for fully remote jobs (telework
+> eligible stays on-site). Closed jobs return 410 with `noindex` and no JSON-LD. Open risks: USAJOBS
+> publishes the same postings with its own markup, so Google may prefer its copy; the Indexing API
+> could speed up adds and removals later.
+
 The SPA renders in the browser, so crawlers see little. Goal: each active job has a real
 HTML page with JobPosting structured data, so listings can appear in Google's job search.
 

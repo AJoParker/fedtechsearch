@@ -212,6 +212,14 @@ public sealed class JobSearch(AppDbContext db, TimeProvider time)
     public Task<Job?> GetAsync(string id, CancellationToken cancellationToken) =>
         db.Jobs.AsNoTracking().FirstOrDefaultAsync(j => j.Id == id, cancellationToken);
 
+    /// <summary>The job with its duty locations, for the server-rendered page and its JSON-LD.</summary>
+    public Task<Job?> GetWithLocationsAsync(string id, CancellationToken cancellationToken) =>
+        db.Jobs.AsNoTracking().Include(j => j.GeoLocations).FirstOrDefaultAsync(j => j.Id == id, cancellationToken);
+
+    /// <summary>IDs of every active job, for sitemap.xml.</summary>
+    public Task<List<string>> ActiveIdsAsync(CancellationToken cancellationToken) =>
+        db.Jobs.Where(j => j.IsActive).OrderBy(j => j.Id).Select(j => j.Id).ToListAsync(cancellationToken);
+
     private IQueryable<Job> Filter(IQueryable<Job> q, JobSearchRequest r, LocationQuery? loc, GeoArea? area)
     {
         if (r.IncludeClosed != true) q = q.Where(j => j.IsActive);

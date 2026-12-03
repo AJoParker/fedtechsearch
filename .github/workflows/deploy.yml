@@ -1,0 +1,112 @@
+name: Deploy
+
+# After CI passes on main (or by hand): images to ECR, migrations, API and worker rollout, web app
+# to S3 + CloudFront. Infrastructure changes go through terraform-apply.yml instead.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write # OIDC for the deploy role
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false # never stop a deploy halfway
+
+env:
+  AWS_REGION: us-east-2
+  CLUSTER: fedtech
+
+jobs:
+  deploy:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    env:
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SHA }}
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: aws-actions/amazon-ecr-login@v2
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build and push the API image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: src/FedTechSearch.Api/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ${{ vars.ECR_API_REPOSITORY }}:${{ env.SHA }}
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,scope=api,mode=max
+
+      - name: Build and push the worker image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: src/FedTechSearch.Ingest/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ${{ vars.ECR_WORKER_REPOSITORY }}:${{ env.SHA }}
+          cache-from: type=gha,scope=worker
+          cache-to: type=gha,scope=worker,mode=max
+
+      - name: Register task definition revisions
+        id: revisions
+        run: |
+          {
+            echo "migrate=$(.github/scripts/new-revision.sh fedtech-migrate '${{ vars.ECR_WORKER_REPOSITORY }}:${{ env.SHA }}')"
+            echo "api=$(.github/scripts/new-revision.sh fedtech-api '${{ vars.ECR_API_REPOSITORY }}:${{ env.SHA }}')"
+            echo "worker=$(.github/scripts/new-revision.sh fedtech-worker '${{ vars.ECR_WORKER_REPOSITORY }}:${{ env.SHA }}')"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Run migrations
+        run: >-
+          .github/scripts/run-migrations.sh "$CLUSTER" '${{ steps.revisions.outputs.migrate }}'
+          '${{ vars.MIGRATE_SUBNETS }}' '${{ vars.MIGRATE_SECURITY_GROUP }}'
+
+      - name: Roll out the API and worker
+        run: |
+          .github/scripts/roll-out.sh "$CLUSTER" fedtech-api '${{ steps.revisions.outputs.api }}' &
+          api=$!
+          .github/scripts/roll-out.sh "$CLUSTER" fedtech-worker '${{ steps.revisions.outputs.worker }}' &
+          worker=$!
+          wait "$api"
+          wait "$worker"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build the web app
+        working-directory: web
+        run: npm ci && npx ng build
+
+      # Hashed bundles are immutable. Old ones are kept (no --delete), so a browser holding an
+      # index.html from just before this deploy can still load its scripts.
+      - name: Upload the web app
+        working-directory: web/dist/web/browser
+        run: |
+          bucket='s3://${{ vars.WEB_BUCKET }}'
+          aws s3 sync . "$bucket" --exclude 'index.html' --exclude 'favicon.*' \
+            --cache-control 'public, max-age=31536000, immutable'
+          aws s3 sync . "$bucket" --exclude '*' --include 'favicon.*' --cache-control 'public, max-age=86400'
+          aws s3 cp index.html "$bucket/index.html" --cache-control 'public, max-age=60'
+
+      - name: Invalidate index.html
+        run: >-
+          aws cloudfront create-invalidation --distribution-id '${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}'
+          --paths /index.html --query Invalidation.Id --output text

@@ -1,0 +1,4 @@
+# Copy to terraform.tfvars (gitignored) and fill in.
+alert_email      = "you@example.com"
+monthly_budget   = 100
+services_enabled = false # true after the first deploy has pushed images

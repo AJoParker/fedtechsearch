@@ -6,6 +6,7 @@ using FedTechSearch.Data.Feedback;
 using FedTechSearch.Data.Ingest;
 using FedTechSearch.Data.Llm;
 using FedTechSearch.Data.Search;
+using FedTechSearch.Data.Seo;
 using FedTechSearch.Data.Stats;
 using FedTechSearch.Data.UsaJobs;
 using Microsoft.EntityFrameworkCore;
@@ -13,6 +14,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
+using Npgsql;
 
 namespace FedTechSearch.Data;
 
@@ -21,8 +23,7 @@ public static class ServiceCollectionExtensions
     /// <summary>Database, taxonomy and search. Used by the API.</summary>
     public static IServiceCollection AddFedTechSearch(this IServiceCollection services, IConfiguration config)
     {
-        var connectionString = config.GetConnectionString("Jobs")
-                               ?? throw new InvalidOperationException("ConnectionStrings:Jobs is not set.");
+        var connectionString = ConnectionString(config);
         services.AddDbContext<AppDbContext>(o => o.UseNpgsql(connectionString));
 
         var taxonomyPath = config["TaxonomyPath"];
@@ -33,6 +34,12 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<JobSearch>();
         services.AddScoped<StatsQuery>();
+
+        // Server-rendered job pages, sitemap and robots.txt (the API serves them; nginx routes them).
+        services.Configure<SeoOptions>(config.GetSection(SeoOptions.Section));
+        services.AddHttpClient(AppShell.HttpClientName, c => c.Timeout = TimeSpan.FromSeconds(5));
+        services.AddSingleton<AppShell>();
+        services.AddSingleton<JobPageRenderer>();
 
         // Email alerts: the API handles sign-up and management; the ingest worker sends digests.
         services.Configure<AlertOptions>(config.GetSection(AlertOptions.Section));
@@ -49,6 +56,19 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<FeedbackKey>();
         services.AddScoped<FeedbackService>();
         return services;
+    }
+
+    /// <summary>
+    /// ConnectionStrings:Jobs, with Database:Password merged in when it is set. On AWS the password
+    /// comes from Secrets Manager as its own value, and the rest of the string is plain config.
+    /// </summary>
+    public static string ConnectionString(IConfiguration config)
+    {
+        var connectionString = config.GetConnectionString("Jobs")
+                               ?? throw new InvalidOperationException("ConnectionStrings:Jobs is not set.");
+        var password = config["Database:Password"];
+        if (string.IsNullOrEmpty(password)) return connectionString;
+        return new NpgsqlConnectionStringBuilder(connectionString) { Password = password }.ConnectionString;
     }
 
     /// <summary>Everything above plus the USAJOBS client, enrichment and ingest. Used by the worker.</summary>

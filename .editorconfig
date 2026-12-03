@@ -1,0 +1,22 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+indent_style = space
+indent_size = 4
+trim_trailing_whitespace = true
+
+[*.{json,yml,yaml,tf,tfvars,ts,html,css,md}]
+indent_size = 2
+
+[*.cs]
+# The codebase keeps short initializers and projections on a few lines
+# ("JobId = raw.Id, Name = g.Name, ..."); `dotnet format` in CI should accept that.
+csharp_new_line_before_members_in_object_initializers = false
+csharp_new_line_before_members_in_anonymous_types = false
+
+[src/FedTechSearch.Data/Migrations/*.cs]
+# Written by `dotnet ef migrations add`; the formatter leaves generated code alone.
+generated_code = true

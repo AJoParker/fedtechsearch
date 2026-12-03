@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
@@ -11,7 +12,11 @@ using Microsoft.Extensions.Logging;
 
 namespace FedTechSearch.Data.Ingest;
 
-public sealed record IngestResult(int Seen, int Enriched, int Unchanged, int Deactivated);
+/// <summary>One run's counts. New jobs are also counted in Enriched; Changed is the rest of Enriched.</summary>
+public sealed record IngestResult(int Seen, int New, int Enriched, int Unchanged, int Deactivated, TimeSpan Duration)
+{
+    public int Changed => Enriched - New;
+}
 
 /// <summary>
 /// Pulls announcements, enriches new or changed ones, upserts them, and retires jobs that
@@ -42,6 +47,7 @@ public sealed class IngestService
                 "(request a free key at https://developer.usajobs.gov/apirequest/), or run with --fixture <file>.");
 
         var runStart = DateTime.UtcNow;
+        var clock = Stopwatch.StartNew();
         var total = new Counter();
 
         await foreach (var page in _client.SearchAllPagesAsync(cancellationToken))
@@ -57,8 +63,8 @@ public sealed class IngestService
             .Where(j => j.IsActive && (j.LastSeen < runStart || (j.CloseDate != null && j.CloseDate < runStart)))
             .ExecuteUpdateAsync(s => s.SetProperty(j => j.IsActive, false), cancellationToken);
 
-        var result = new IngestResult(total.Seen, total.Enriched, total.Unchanged, deactivated);
-        _logger.LogInformation("Ingest finished: {Result}", result);
+        var result = new IngestResult(total.Seen, total.New, total.Enriched, total.Unchanged, deactivated, clock.Elapsed);
+        LogFinished("Ingest finished", result);
         await TakeStatsSnapshotAsync(cancellationToken);
         return result;
     }
@@ -68,14 +74,23 @@ public sealed class IngestService
     {
         await using var stream = File.OpenRead(path);
         using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken);
+        var clock = Stopwatch.StartNew();
         var total = new Counter();
         // Fixture postings are treated as open so a saved sample stays browsable after its close date.
         await ProcessPageAsync(doc.RootElement, DateTime.UtcNow, total, cancellationToken, forceActive: true);
-        var result = new IngestResult(total.Seen, total.Enriched, total.Unchanged, 0);
-        _logger.LogInformation("Fixture ingest finished: {Result}", result);
+        var result = new IngestResult(total.Seen, total.New, total.Enriched, total.Unchanged, 0, clock.Elapsed);
+        LogFinished("Fixture ingest finished", result);
         await TakeStatsSnapshotAsync(cancellationToken);
         return result;
     }
+
+    /// <summary>
+    /// Named numeric fields, so CloudWatch metric filters can read them from the JSON logs in
+    /// production ("Ingest finished" also feeds the "no successful ingest in 24 hours" alarm).
+    /// </summary>
+    private void LogFinished(string what, IngestResult r) =>
+        _logger.LogInformation("{What}: {Seen} seen, {New} new, {Changed} changed, {Unchanged} unchanged, {Closed} closed in {DurationSeconds} s",
+            what, r.Seen, r.New, r.Changed, r.Unchanged, r.Deactivated, Math.Round(r.Duration.TotalSeconds, 1));
 
     /// <summary>Records today's stats. A failure here is logged and never fails the ingest itself.</summary>
     private async Task TakeStatsSnapshotAsync(CancellationToken cancellationToken)
@@ -116,6 +131,7 @@ public sealed class IngestService
             {
                 job = new Job { Id = raw.Id, FirstSeen = now };
                 _db.Jobs.Add(job);
+                total.New++;
             }
 
             var needsEnrichment = job.ContentHash != hash || job.EnrichmentVersion != _enricher.EnrichmentVersion;
@@ -236,6 +252,7 @@ public sealed class IngestService
     private sealed class Counter
     {
         public int Seen;
+        public int New;
         public int Enriched;
         public int Unchanged;
     }

@@ -111,7 +111,9 @@ public sealed class AlertDigestService(
         }
 
         var summary = new DigestRunResult(due, sent, empty, failed);
-        if (due > 0) logger.LogInformation("Alert digests: {Result}", summary);
+        // Named fields: CloudWatch alarms on Failed > 0 (production logs are JSON).
+        if (due > 0)
+            logger.LogInformation("Alert digests: {Due} due, {Sent} sent, {Empty} with no new jobs, {Failed} failed", due, sent, empty, failed);
         return summary;
     }
 }

@@ -102,6 +102,25 @@ UI on http://localhost:8080, API on http://localhost:5080.
 | `POST /api/jobs/{id}/feedback` | "Wrong tag?" report: `{ field, currentValue?, suggestedValue?, note? }`. 204, 400 `{ error }`, 404, or 429 (20 per hour per client) |
 | `GET /api/admin/feedback/summary?days=90` | Reports grouped by field, wrong value and suggestion, with examples. Needs the `X-Admin-Key` header; 404 when no key is set |
 
+### Job pages for search engines
+
+Opening `/jobs/{id}` directly (a shared link or a crawler) is served by the API, not the static
+site: nginx routes `/jobs/*`, `/sitemap.xml` and `/robots.txt` to it. The API takes the built
+Angular `index.html` (`Seo:ShellUrl`, `http://web/index.html` in compose) and fills in the job's
+title, meta description, canonical URL, Open Graph tags, the job text, and JSON-LD `JobPosting`
+for Google's job search. Angular then boots and shows the normal interactive page. Clicking around
+inside the app never hits these routes.
+
+- Closed postings return **410** with `noindex` and no JSON-LD; unknown IDs return 404.
+- `sitemap.xml` lists `/`, `/stats` and every active job; `robots.txt` points to it and keeps
+  `/alerts`, `/admin` and `/api/` out.
+- Links use `PUBLIC_BASE_URL`, so set it to the real domain before submitting the sitemap in
+  Google Search Console.
+- The shell and job pages are cached for only a minute: `index.html` names hashed bundles, and
+  right after a web deploy a stale copy would point at scripts that no longer exist.
+- On AWS, CloudFront sends `/jobs/*`, `/sitemap.xml` and `/robots.txt` to the API and everything
+  else to S3, and `Seo__ShellUrl` points at the deployed `index.html`.
+
 ### Stats
 
 `/stats` shows top tech, the agencies hiring the most, the remote and telework share by role, and
@@ -187,6 +206,18 @@ Other filters: `seniority`, `clearance`, `specialty`, `state`, `agency`, `series
 | `excludeAgency`, `excludeTech` | Repeatable; drops jobs that match any |
 | `excludeKeyword` | Words to leave out (web-search syntax) |
 | `hide` | Repeatable job IDs to leave out of results and counts (up to 500). The UI sends the posts a visitor hid, which are stored only in their browser; they never go in the shareable URL |
+
+## Deploying to AWS
+
+Production runs on AWS (S3 + CloudFront, ECS Fargate, RDS Postgres 17, SES), all created by
+Terraform in [`infra/`](infra/README.md) and deployed by GitHub Actions (`.github/workflows/`).
+[`infra/README.md`](infra/README.md) has the first-time steps; [`ARCHITECTURE.md`](ARCHITECTURE.md)
+explains the design and [`docs/adr`](docs/adr/README.md) the decisions. Each deploy runs
+migrations first with `--migrate`:
+
+```bash
+dotnet run --project src/FedTechSearch.Ingest -- --migrate   # apply pending migrations, then exit
+```
 
 ## Tests
 

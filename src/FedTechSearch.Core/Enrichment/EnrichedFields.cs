@@ -86,7 +86,12 @@ public static class ScheduleType
 
     public static string? FromCode(string? code) => code?.Trim() switch
     {
-        "1" => FullTime, "2" => PartTime, "3" => ShiftWork, "4" => Intermittent, "5" => JobSharing, "6" => Multiple,
+        "1" => FullTime,
+        "2" => PartTime,
+        "3" => ShiftWork,
+        "4" => Intermittent,
+        "5" => JobSharing,
+        "6" => Multiple,
         _ => null
     };
 }
@@ -131,7 +136,12 @@ public static class TravelRequirement
 
     public static string? FromCode(string? code) => code?.Trim() switch
     {
-        "0" => None, "1" => Occasional, "2" => UpTo25, "3" or "5" => UpTo50, "7" => UpTo75, "8" => Over75,
+        "0" => None,
+        "1" => Occasional,
+        "2" => UpTo25,
+        "3" or "5" => UpTo50,
+        "7" => UpTo75,
+        "8" => Over75,
         _ => null
     };
 }

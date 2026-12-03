@@ -25,6 +25,8 @@ services:
       Email__Smtp__Host: mailpit
       Email__Smtp__Port: "1025"
       Email__Ses__Region: ${AWS_REGION:-us-east-1}
+      # Server-rendered /jobs/{id} pages are built on the web container's index.html.
+      Seo__ShellUrl: http://web/index.html
     ports: ["5080:8080"]
     depends_on: { db: { condition: service_healthy } }
 

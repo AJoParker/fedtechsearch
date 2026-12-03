@@ -116,6 +116,8 @@ export interface JobDetail extends JobListItem {
   qualificationInfo?: QualificationInfo | null;
   workingTitleSource: string;
   roleConfidence: number;
+  /** False once the posting closed or left USAJOBS. */
+  isActive: boolean;
 }
 
 export interface Option {

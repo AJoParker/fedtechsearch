@@ -8,7 +8,9 @@ using FedTechSearch.Ingest;
 //   dotnet run -- --once             one pull from the USAJOBS API, then exit
 //   dotnet run -- --fixture <file>   load a saved USAJOBS response (no API key needed), then exit
 //   dotnet run -- --send-alerts      send every alert digest that is due right now, then exit
+//   dotnet run -- --migrate          apply pending database migrations, then exit (deploys run this first)
 var once = args.Contains("--once");
+var migrateOnly = args.Contains("--migrate");
 var sendAlerts = args.Contains("--send-alerts");
 var fixtureIndex = Array.IndexOf(args, "--fixture");
 var fixturePath = fixtureIndex >= 0 && fixtureIndex + 1 < args.Length ? args[fixtureIndex + 1] : null;
@@ -21,6 +23,17 @@ var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings
 });
 builder.Services.AddFedTechIngest(builder.Configuration);
 builder.Services.Configure<IngestWorkerOptions>(builder.Configuration.GetSection(IngestWorkerOptions.Section));
+
+if (migrateOnly)
+{
+    using var host = builder.Build();
+    using var scope = host.Services.CreateScope();
+    var logger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
+    // An exception here ends the process with a non-zero exit code, which stops the deploy.
+    await DbInitializer.MigrateAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>(), logger);
+    logger.LogInformation("Migrations applied");
+    return;
+}
 
 if (sendAlerts)
 {
@@ -44,7 +57,7 @@ if (once || fixturePath is not null)
     var result = fixturePath is not null
         ? await ingest.RunFromFileAsync(fixturePath, CancellationToken.None)
         : await ingest.RunFromApiAsync(CancellationToken.None);
-    Console.WriteLine($"Done. Seen {result.Seen}, enriched {result.Enriched}, unchanged {result.Unchanged}, retired {result.Deactivated}.");
+    Console.WriteLine($"Done. Seen {result.Seen}, new {result.New}, changed {result.Changed}, unchanged {result.Unchanged}, retired {result.Deactivated}.");
     return;
 }
 

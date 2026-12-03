@@ -1,4 +1,5 @@
-import { Component, inject, input, signal } from '@angular/core';
+import { Component, DestroyRef, inject, input, signal } from '@angular/core';
+import { Meta, Title } from '@angular/platform-browser';
 import { CurrencyPipe, DatePipe } from '@angular/common';
 import { toObservable } from '@angular/core/rxjs-interop';
 import { RouterLink } from '@angular/router';
@@ -22,6 +23,9 @@ import { JobDetail } from '../../models';
         </div>
       }
       @if (job(); as job) {
+        @if (!job.isActive) {
+          <div class="hidden-banner" role="status">This job is closed. It no longer accepts applications.</div>
+        }
         <article class="card open">
           <div class="card-main">
             <div class="card-top">
@@ -54,7 +58,7 @@ import { JobDetail } from '../../models';
               </div>
             }
           </div>
-          @if (usajobsLink(job.url); as link) {
+          @if (job.isActive && usajobsLink(job.url); as link) {
             <div class="card-actions">
               <a class="apply" [href]="link" target="_blank" rel="noopener">Apply on USAJOBS ↗</a>
             </div>
@@ -71,6 +75,8 @@ import { JobDetail } from '../../models';
 })
 export class JobPage {
   private readonly jobs = inject(JobsService);
+  private readonly title = inject(Title);
+  private readonly meta = inject(Meta);
   protected readonly hiddenJobs = inject(HiddenJobsStore);
 
   /** Bound from the :id route parameter. */
@@ -83,6 +89,10 @@ export class JobPage {
   protected readonly usajobsLink = usajobsLink;
 
   constructor() {
+    // The router resets the title on navigation; put the site's description back too. (Not read
+    // from the page: a server-rendered job page starts with the job's description.)
+    inject(DestroyRef).onDestroy(() => this.meta.updateTag({ name: 'description', content: SITE_DESCRIPTION }));
+
     toObservable(this.id)
       .pipe(
         tap(() => {
@@ -91,6 +101,26 @@ export class JobPage {
         }),
         switchMap((id) => this.jobs.get(id).pipe(catchError(() => of(null)))),
       )
-      .subscribe((job) => (job ? this.job.set(job) : this.notFound.set(true)));
+      .subscribe((job) => {
+        if (!job) {
+          this.notFound.set(true);
+          return;
+        }
+        this.job.set(job);
+        // Same title and description the server sends for this page (JobPageRenderer).
+        this.title.setTitle(`${job.workingTitle} – ${job.agency} · FedTech Search`);
+        this.meta.updateTag({ name: 'description', content: excerpt(job.summary || job.officialTitle) });
+      });
   }
+}
+
+/** Same as the description in index.html. */
+const SITE_DESCRIPTION = 'Search federal tech jobs by role, tech stack, seniority, clearance and work arrangement.';
+
+/** About 155 characters, cut at a word, like the server-rendered meta description. */
+function excerpt(text: string): string {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  if (flat.length <= 155) return flat;
+  const cut = flat.lastIndexOf(' ', 154);
+  return flat.slice(0, cut > 80 ? cut : 154).replace(/[,;:.]+$/, '') + '…';
 }
