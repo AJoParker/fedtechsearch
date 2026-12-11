@@ -24,10 +24,13 @@ variable "region" {
   default = "us-east-2"
 }
 
-variable "github_repo" {
-  description = "owner/name of the GitHub repository allowed to assume the roles."
+# GitHub sends OIDC subjects in the immutable form, with owner and repository IDs, so a renamed
+# or re-created repository can't take over the roles. Look it up with
+#   gh api repos/<owner>/<repo>/actions/oidc/customization/sub   (sub_claim_prefix)
+variable "github_sub_prefix" {
+  description = "Subject prefix of the GitHub repository allowed to assume the roles's OIDC tokens (repo:owner@id/name@id)."
   type        = string
-  default     = "AJoParker/fedtechsearch"
+  default     = "repo:AJoParker@28148217/fedtechsearch@1470707045"
 }
 
 data "aws_caller_identity" "current" {}
@@ -107,7 +110,7 @@ data "aws_iam_policy_document" "plan_trust" {
     condition {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:${var.github_repo}:pull_request"]
+      values   = ["${var.github_sub_prefix}:pull_request"]
     }
   }
 }
@@ -128,7 +131,7 @@ data "aws_iam_policy_document" "apply_trust" {
     condition {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:${var.github_repo}:environment:production"]
+      values   = ["${var.github_sub_prefix}:environment:production"]
     }
   }
 }

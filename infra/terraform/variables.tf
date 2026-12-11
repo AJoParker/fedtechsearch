@@ -10,10 +10,13 @@ variable "region" {
   default     = "us-east-2"
 }
 
-variable "github_repo" {
-  description = "owner/name of the repository whose main branch may deploy."
+# GitHub sends OIDC subjects in the immutable form, with owner and repository IDs, so a renamed
+# or re-created repository can't take over the roles. Look it up with
+#   gh api repos/<owner>/<repo>/actions/oidc/customization/sub   (sub_claim_prefix)
+variable "github_sub_prefix" {
+  description = "Subject prefix of the repository whose main branch may deploy's OIDC tokens (repo:owner@id/name@id)."
   type        = string
-  default     = "AJoParker/fedtechsearch"
+  default     = "repo:AJoParker@28148217/fedtechsearch@1470707045"
 }
 
 variable "alert_email" {

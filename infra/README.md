@@ -81,6 +81,14 @@ and the bootstrap outputs:
 **Environment:** create `production` (Settings → Environments) with yourself as a required
 reviewer. Only jobs in that environment can assume the apply role.
 
+**OIDC subject.** GitHub signs its tokens with the immutable subject form
+(`repo:AJoParker@28148217/fedtechsearch@1470707045:...`, owner and repository IDs included), and
+the role trust policies match on it (`github_sub_prefix` in both stacks). For a different or
+re-created repository, read `sub_claim_prefix` from
+`gh api repos/<owner>/<repo>/actions/oidc/customization/sub` and set the variable. A mismatch
+shows up as `Not authorized to perform sts:AssumeRoleWithWebIdentity` in "Configure AWS
+credentials"; CloudTrail's `AssumeRoleWithWebIdentity` event shows the subject GitHub sent.
+
 ### 6. First deploy
 Merge to `main` (or Actions → Deploy → Run workflow on `main`). It builds and pushes both images,
 runs the migrations against RDS, points both services at the new revisions (still 0 tasks), and
