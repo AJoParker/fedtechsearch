@@ -35,9 +35,3 @@ variable "services_enabled" {
   type        = bool
   default     = false
 }
-
-variable "image_tag" {
-  description = "Image tag in the Terraform-managed task definitions. CI registers newer revisions with commit-SHA tags."
-  type        = string
-  default     = "bootstrap"
-}

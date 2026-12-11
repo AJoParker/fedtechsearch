@@ -2,7 +2,9 @@
 # every 15 minutes) and the one-off migrate task (worker image, --migrate) that CI runs before each
 # rollout. Terraform owns the task definitions' settings; CI registers new revisions that only
 # swap the image (it copies the latest revision), so an environment change here reaches the
-# services on the next deploy.
+# services on the next deploy. After a rollout CI records the deployed tag in /fedtech/image-tag,
+# and Terraform builds its container definitions with that tag, so the latest revision matches
+# this config and a plan shows no task definition changes.
 
 resource "aws_ecs_cluster" "main" {
   name = local.name
@@ -80,7 +82,19 @@ resource "aws_iam_role_policy" "app_ses" {
 
 # ---- Task definitions ----------------------------------------------------------------------
 
+# Written by the deploy workflow; "bootstrap" until the first deploy.
+resource "aws_ssm_parameter" "image_tag" {
+  name           = "/${local.name}/image-tag"
+  type           = "String"
+  insecure_value = "bootstrap"
+  lifecycle {
+    ignore_changes = [insecure_value]
+  }
+}
+
 locals {
+  image_tag = nonsensitive(aws_ssm_parameter.image_tag.value) # a commit SHA, not a secret
+
   connection_string = "Host=${aws_db_instance.main.address};Port=5432;Database=fedtech;Username=fedtech;SSL Mode=Require"
 
   common_environment = [
@@ -132,10 +146,13 @@ resource "aws_ecs_task_definition" "api" {
   }
 
   container_definitions = jsonencode([{
-    name         = "api"
-    image        = "${aws_ecr_repository.app["api"].repository_url}:${var.image_tag}"
-    essential    = true
-    portMappings = [{ containerPort = 8080, protocol = "tcp" }]
+    name           = "api"
+    image          = "${aws_ecr_repository.app["api"].repository_url}:${local.image_tag}"
+    essential      = true
+    portMappings   = [{ containerPort = 8080, hostPort = 8080, protocol = "tcp" }]
+    mountPoints    = []
+    volumesFrom    = []
+    systemControls = []
     environment = concat(local.common_environment, [
       { name = "Seo__ShellUrl", value = "${local.base_url}/index.html" },
       { name = "Cors__Origins__0", value = local.base_url },
@@ -165,11 +182,14 @@ resource "aws_ecs_task_definition" "worker" {
 
   container_definitions = jsonencode([{
     name             = "worker"
-    image            = "${aws_ecr_repository.app["worker"].repository_url}:${var.image_tag}"
+    image            = "${aws_ecr_repository.app["worker"].repository_url}:${local.image_tag}"
     essential        = true
     environment      = local.common_environment
     secrets          = local.worker_secrets
     logConfiguration = local.log_options["worker"]
+    mountPoints      = []
+    volumesFrom      = []
+    systemControls   = []
   }])
 }
 
@@ -190,12 +210,15 @@ resource "aws_ecs_task_definition" "migrate" {
 
   container_definitions = jsonencode([{
     name             = "migrate"
-    image            = "${aws_ecr_repository.app["worker"].repository_url}:${var.image_tag}"
+    image            = "${aws_ecr_repository.app["worker"].repository_url}:${local.image_tag}"
     essential        = true
     command          = ["--migrate"]
     environment      = local.common_environment
     secrets          = local.common_secrets
     logConfiguration = local.log_options["worker"]
+    mountPoints      = []
+    volumesFrom      = []
+    systemControls   = []
   }])
 }
 

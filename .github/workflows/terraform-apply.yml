@@ -24,6 +24,7 @@ jobs:
       TF_IN_AUTOMATION: "true"
       TF_VAR_alert_email: ${{ secrets.ALERT_EMAIL }}
       TF_VAR_services_enabled: ${{ vars.SERVICES_ENABLED || 'false' }}
+      TF_VAR_monthly_budget: ${{ vars.MONTHLY_BUDGET || '100' }}
     steps:
       - uses: actions/checkout@v7
       - uses: hashicorp/setup-terraform@v4

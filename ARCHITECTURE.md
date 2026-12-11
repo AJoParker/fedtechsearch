@@ -122,7 +122,7 @@ GitHub Actions, authenticated to AWS with OIDC (no long-lived AWS keys).
 - **`ci.yml` (pull requests and pushes):** `dotnet format --verify-no-changes`, `dotnet test`, `ng build`, `terraform fmt`/`validate`, and `terraform plan` on pull requests (job summary).
 - **`deploy.yml` (after CI passes on main):** build and push API and worker images tagged with the commit SHA, register task definition revisions that only swap the image, run the migration task (stop on a non-zero exit), roll out both services (fail if the circuit breaker rolled back), upload the web app to S3 (hashed bundles immutable, `index.html` 60 s), invalidate `/index.html`.
 - **`terraform-apply.yml`:** manual, in the `production` environment with required approval.
-- Terraform owns task definition settings; CI owns which image runs (`ignore_changes` on the services' task definition).
+- Terraform owns task definition settings; CI owns which image runs (`ignore_changes` on the services' task definition). After a rollout, Deploy writes the commit SHA to the SSM parameter `/fedtech/image-tag`; Terraform builds its container definitions with that tag (and `track_latest`), so a plan after a deploy shows no task definition changes. CI's revisions copy the Terraform-managed tags.
 
 ## 9. Observability
 

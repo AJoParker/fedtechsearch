@@ -75,6 +75,7 @@ and the bootstrap outputs:
 | `WEB_BUCKET` | `web_bucket` |
 | `CLOUDFRONT_DISTRIBUTION_ID` | `cloudfront_distribution_id` |
 | `SERVICES_ENABLED` | `false` for now |
+| `MONTHLY_BUDGET` | same as `monthly_budget` in `terraform.tfvars` (default 100) |
 
 **Secret:** `ALERT_EMAIL` (the same address as in `terraform.tfvars`).
 
@@ -125,7 +126,8 @@ The API and worker each start one task.
 - **Code changes:** merge to `main`. CI runs, then Deploy rolls out images, migrations and the web app.
 - **Infrastructure changes:** open a PR (CI posts a `terraform plan` in the job summary), merge, then
   run **Terraform apply**. Environment-variable changes in `ecs.tf` reach the running services on
-  the next deploy (Deploy copies the latest task definition and swaps only the image), so run
+  the next deploy (Deploy copies the latest task definition and swaps only the image, then records
+  the new tag in the SSM parameter `/fedtech/image-tag`, which Terraform reads), so run
   Deploy by hand if there is no code change.
 - **Logs:** CloudWatch log groups `/fedtech/api` and `/fedtech/worker` (JSON, 30 days). Email
   addresses are never logged.

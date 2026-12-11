@@ -50,6 +50,14 @@ resource "aws_iam_role_policy" "deploy" {
       # Task definition registration can't be scoped to a resource.
       { Sid = "TaskDefinitions", Effect = "Allow", Action = ["ecs:DescribeTaskDefinition", "ecs:RegisterTaskDefinition"], Resource = "*" },
       {
+        Sid       = "TagNewRevisions"
+        Effect    = "Allow"
+        Action    = ["ecs:TagResource"]
+        Resource  = "*"
+        Condition = { StringEquals = { "ecs:CreateAction" = "RegisterTaskDefinition" } }
+      },
+      { Sid = "RecordImageTag", Effect = "Allow", Action = ["ssm:PutParameter"], Resource = aws_ssm_parameter.image_tag.arn },
+      {
         Sid      = "RunMigrate"
         Effect   = "Allow"
         Action   = ["ecs:RunTask"]
