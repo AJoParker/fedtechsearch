@@ -41,7 +41,10 @@ import { ToastComponent } from './toast';
 
     <router-outlet />
 
-    <footer class="foot"><a routerLink="/privacy">Privacy</a></footer>
+    <footer class="foot">
+      <p>Job announcements come from the public USAJOBS API. FedTech Search is an independent site, not affiliated with USAJOBS, OPM or any federal agency.</p>
+      <a routerLink="/privacy">Privacy</a>
+    </footer>
     <app-toast />
   `,
 })

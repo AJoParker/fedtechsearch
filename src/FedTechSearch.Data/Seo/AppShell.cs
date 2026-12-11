@@ -44,7 +44,10 @@ public sealed class AppShell(IHttpClientFactory http, IOptions<SeoOptions> optio
         <body>
           <header class="top"><a class="brand" href="/"><h1>FedTech Search</h1></a></header>
           <app-root></app-root>
-          <footer class="foot"><a href="/privacy">Privacy</a></footer>
+          <footer class="foot">
+            <p>Job announcements come from the public USAJOBS API. FedTech Search is an independent site, not affiliated with USAJOBS, OPM or any federal agency.</p>
+            <a href="/privacy">Privacy</a>
+          </footer>
         </body>
         </html>
         """;
